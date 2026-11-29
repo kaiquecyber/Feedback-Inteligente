@@ -15,6 +15,15 @@ app = FastAPI(
     version="1.0.0",
 )
 
+from fastapi.middleware.cors import CORSMiddleware
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://127.0.0.1:5500", "http://localhost:5500"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
+
 #Aqui estamos definindo um modelo de dados chamado FeedbackRequest usando a classe BaseModel do Pydantic. Esse modelo representa a estrutura esperada para os dados de feedback que serão enviados para a API. Ele possui um campo chamado comentario, que é uma string com restrições de tamanho mínimo (2 caracteres) e máximo (2000 caracteres). O Field é usado para definir essas restrições.
 class FeedbackRequest(BaseModel):
     comentario: str = Field(min_length=2, max_length=2000)

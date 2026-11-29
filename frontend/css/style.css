@@ -1,0 +1,99 @@
+:root {
+  --fundo: #eef2f5;
+  --papel: #ffffff;
+  --tinta: #16222e;
+  --suave: #566676;
+  --linha: #cbd5dd;
+  --acao: #1f4e79;
+  --positivo: #1b7f5c;
+  --negativo: #b3372f;
+  --neutro: #5b6b7a;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--fundo);
+  color: var(--tinta);
+  font-family: "Bricolage Grotesque", system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 48px 20px 64px;
+}
+
+h1 { font-size: 2rem; margin: 0 0 8px; letter-spacing: -0.02em; }
+.intro { margin: 0 0 32px; color: var(--suave); }
+
+label { display: block; font-weight: 600; margin-bottom: 8px; }
+
+textarea {
+  width: 100%;
+  padding: 14px;
+  font: inherit;
+  color: inherit;
+  background: var(--papel);
+  border: 1px solid var(--linha);
+  border-radius: 8px;
+  resize: vertical;
+}
+
+textarea:focus-visible,
+button:focus-visible {
+  outline: 3px solid var(--acao);
+  outline-offset: 2px;
+}
+
+.linha {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+#contador { font-size: 0.875rem; color: var(--suave); }
+
+button {
+  padding: 12px 20px;
+  font: inherit;
+  font-weight: 600;
+  color: #fff;
+  background: var(--acao);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+button:disabled { opacity: 0.6; cursor: wait; }
+
+.erro {
+  margin: 20px 0 0;
+  padding: 12px 14px;
+  color: var(--negativo);
+  background: #fbeeed;
+  border-radius: 8px;
+}
+
+.resultado {
+  --cor: var(--neutro);
+  margin-top: 28px;
+  padding: 20px 22px;
+  background: var(--papel);
+  border: 1px solid var(--linha);
+  border-left: 8px solid var(--cor);
+  border-radius: 8px;
+}
+
+.resultado[data-sentimento="positivo"] { --cor: var(--positivo); }
+.resultado[data-sentimento="negativo"] { --cor: var(--negativo); }
+
+.resultado h2 { margin: 0 0 8px; font-size: 1.5rem; color: var(--cor); }
+.resultado p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.revisao { margin-bottom: 0 !important; color: var(--suave); font-size: 0.9375rem; }
+
+[hidden] { display: none !important; }

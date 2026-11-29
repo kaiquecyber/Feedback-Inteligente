@@ -1,24 +1,49 @@
 import re
+import ollama
 from .state import FeedbackState
 
-POSITIVAS = {"ótimo", "excelente", "adorei", "bom", "gostei", "perfeito"}
-NEGATIVAS = {"ruim", "péssimo", "horrível", "odiei", "lento", "erro", "bug"}
+MODELO = "llama3.2:3b"
+VALIDOS = {"positivo", "negativo", "neutro"}
+
+PROMPT = """Você classifica o sentimento de comentários de clientes em português.
+Responda com UMA palavra: positivo, negativo ou neutro.
+
+Comentário: Adorei o atendimento, foi muito rápido!
+Sentimento: positivo
+
+Comentário: O produto chegou quebrado e ninguém me ajuda.
+Sentimento: negativo
+
+Comentário: Não vale o preço, me arrependi da compra.
+Sentimento: negativo
+
+Comentário: Comprei na terça e chegou na sexta.
+Sentimento: neutro
+
+Comentário: {comentario}
+Sentimento:"""
 
 def clean_text(state: FeedbackState) -> dict:
     texto = " ".join(state["comment"].split())  # remove espaços e quebras extras
     return {"cleaned_comment": texto}
 
 def classify_sentiment(state: FeedbackState) -> dict:
-    palavras = set(re.findall(r"\w+", state["cleaned_comment"].lower()))
-    pos = len(palavras & POSITIVAS)
-    neg = len(palavras & NEGATIVAS)
+    try:
+        resposta = ollama.chat(
+            model=MODELO,
+            messages=[{
+                "role": "user",
+                "content": PROMPT.format(comentario=state["cleaned_comment"]),
+            }],
+            options={"temperature": 0},
+        )
+        texto = resposta["message"]["content"].lower()
+    except Exception as erro:
+        print(f"Falha ao chamar o modelo: {erro}")
+        return classify_by_rules(state)  # plano B: as regras antigas
 
-    if pos > neg:
-        sentimento = "positivo"
-    elif neg > pos:
-        sentimento = "negativo"
-    else:
-        sentimento = "neutro"
+    palavras = re.findall(r"\w+", texto)
+    sentimento = next((p for p in palavras if p in VALIDOS), "neutro")
     return {"sentiment": sentimento}
 
 def build_summary(state: FeedbackState) -> dict:

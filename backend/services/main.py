@@ -106,3 +106,8 @@ def feedbacks(
         limite=limite,
         offset=offset,
     )
+
+
+@app.get("/metricas")
+def metricas(loja_id: int | None = None, dias: int = Query(30, ge=1, le=365)):
+    return database.metricas(loja_id=loja_id, dias=dias)

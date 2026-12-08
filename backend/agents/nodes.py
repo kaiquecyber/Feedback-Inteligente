@@ -19,9 +19,10 @@ MAX_ASPECTOS = 5
 PROMPT_SISTEMA = """Você analisa comentários de clientes de lojas, em português, e responde com um JSON.
 
 Campos do JSON (nesta ordem):
-- aspectos: lista dos pontos citados no comentário. Cada ponto tem "tema" (um de: __TEMAS__) e o "sentimento" daquele ponto. Um comentário pode ter vários aspectos com sentimentos diferentes.
+- aspectos: lista dos pontos citados no comentário. Cada ponto tem "tema" (um de: __TEMAS__) e o "sentimento" daquele ponto. Inclua SOMENTE temas que o texto realmente menciona (a maioria dos comentários tem 1 ou 2); nunca invente temas.
+  Significado dos temas: atendimento = trato e ajuda dos funcionários; entrega = prazo, frete e chegada do pedido; preco = valor e cobrança; qualidade = o produto ou a comida em si (inclui defeito, quebrado, passar mal); ambiente = limpeza, espaço e barulho do local; tempo_espera = fila e demora no local; outro = nada disso.
 - sentimento: o sentimento GERAL (positivo, negativo ou neutro). Se houver elogio e reclamação juntos, o geral é neutro.
-- urgencia: "alta" se houver risco à saúde ou segurança, golpe, cobrança indevida, ameaça de processo, Procon ou Reclame Aqui; "media" se houver um problema real que precisa de resposta; "baixa" para elogios e comentários sem problema.
+- urgencia: "alta" se houver risco à saúde ou segurança (passar mal, intoxicação), golpe, cobrança indevida, ameaça de processo, Procon ou Reclame Aqui; "media" se houver um problema real que precisa de resposta; "baixa" para elogios e comentários sem problema.
 - emocao: uma de alegria, satisfacao, neutra, decepcao, frustracao, raiva.
 
 Exemplos:
@@ -37,6 +38,9 @@ Resposta: {"aspectos":[{"tema":"qualidade","sentimento":"negativo"},{"tema":"ate
 
 Comentário: Não vale o preço, me arrependi da compra.
 Resposta: {"aspectos":[{"tema":"preco","sentimento":"negativo"}],"sentimento":"negativo","urgencia":"media","emocao":"decepcao"}
+
+Comentário: Comi lá ontem e tive intoxicação. O gerente nem pediu desculpas.
+Resposta: {"aspectos":[{"tema":"qualidade","sentimento":"negativo"},{"tema":"atendimento","sentimento":"negativo"}],"sentimento":"negativo","urgencia":"alta","emocao":"raiva"}
 
 Comentário: Comprei na terça e chegou na sexta.
 Resposta: {"aspectos":[{"tema":"entrega","sentimento":"neutro"}],"sentimento":"neutro","urgencia":"baixa","emocao":"neutra"}

@@ -197,5 +197,76 @@ def listar_feedbacks(
     ]
 
 
+def _indice(positivos: int, negativos: int, total: int) -> int | None:
+    """Índice de sentimento: -100 (só negativos) a +100 (só positivos)."""
+    return round(100 * (positivos - negativos) / total) if total else None
+
+
+def metricas(*, loja_id: int | None = None, dias: int = 30) -> dict:
+    """Números do dashboard. Só o comparativo entre lojas ignora o filtro de loja."""
+    desde = f"-{int(dias)} days"
+    por_loja = "AND f.loja_id = ?" if loja_id is not None else ""
+    extra = [loja_id] if loja_id is not None else []
+    # No SQLite, (coluna = 'x') vale 1 ou 0: SUM() dessa expressão conta quantas linhas batem.
+    with _conectar() as conn:
+        resumo = dict(conn.execute(
+            f"""
+            SELECT COUNT(*) AS total,
+                   COALESCE(SUM(f.sentimento = 'positivo'), 0) AS positivos,
+                   COALESCE(SUM(f.sentimento = 'negativo'), 0) AS negativos,
+                   COALESCE(SUM(f.sentimento = 'neutro'), 0)   AS neutros,
+                   COALESCE(SUM(f.precisa_revisao), 0)         AS para_revisao
+            FROM feedbacks f
+            WHERE f.criado_em >= datetime('now', ?) {por_loja}
+            """,
+            [desde, *extra],
+        ).fetchone())
+
+        por_dia = [dict(r) for r in conn.execute(
+            f"""
+            SELECT substr(f.criado_em, 1, 10) AS dia,
+                   SUM(f.sentimento = 'positivo') AS positivos,
+                   SUM(f.sentimento = 'neutro')   AS neutros,
+                   SUM(f.sentimento = 'negativo') AS negativos
+            FROM feedbacks f
+            WHERE f.criado_em >= datetime('now', ?) {por_loja}
+            GROUP BY dia ORDER BY dia
+            """,
+            [desde, *extra],
+        )]
+
+        temas = [dict(r) for r in conn.execute(
+            f"""
+            SELECT a.tema,
+                   SUM(a.sentimento = 'positivo') AS positivos,
+                   SUM(a.sentimento = 'negativo') AS negativos,
+                   COUNT(*) AS total
+            FROM aspectos a
+            JOIN feedbacks f ON f.id = a.feedback_id
+            WHERE f.criado_em >= datetime('now', ?) {por_loja}
+            GROUP BY a.tema ORDER BY negativos DESC, total DESC
+            """,
+            [desde, *extra],
+        )]
+
+        lojas = [dict(r) for r in conn.execute(
+            """
+            SELECT l.nome AS loja, COUNT(f.id) AS total,
+                   SUM(f.sentimento = 'positivo') AS positivos,
+                   SUM(f.sentimento = 'negativo') AS negativos
+            FROM lojas l
+            JOIN feedbacks f ON f.loja_id = l.id
+            WHERE f.criado_em >= datetime('now', ?)
+            GROUP BY l.id ORDER BY l.nome
+            """,
+            [desde],
+        )]
+
+    resumo["indice"] = _indice(resumo["positivos"], resumo["negativos"], resumo["total"])
+    for loja in lojas:
+        loja["indice"] = _indice(loja["positivos"], loja["negativos"], loja["total"])
+    return {"dias": dias, "resumo": resumo, "por_dia": por_dia, "temas": temas, "lojas": lojas}
+
+
 # Roda ao importar o módulo: assim as tabelas existem tanto na API quanto nos scripts de teste.
 init_db()

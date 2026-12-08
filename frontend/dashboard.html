@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard · Feedback Inteligente</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    .painel { max-width: 1000px; margin: 0 auto; padding: 40px 20px 64px; }
+    .filtros { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 24px; }
+    select { font: inherit; padding: 10px 12px; color: inherit; background: var(--papel);
+             border: 1px solid var(--linha); border-radius: 8px; }
+    .cartoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .cartao, .grafico { background: var(--papel); border: 1px solid var(--linha); border-radius: 8px; padding: 16px 18px; }
+    .cartao span { display: block; color: var(--suave); font-size: 0.875rem; }
+    .cartao strong { font-size: 1.75rem; }
+    .grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 16px; }
+    .grafico h2 { margin: 0 0 12px; font-size: 1.0625rem; }
+    .largo { grid-column: 1 / -1; }
+    .caixa { position: relative; height: 280px; }
+  </style>
+</head>
+<body>
+  <div class="painel">
+    <h1>Dashboard</h1>
+    <p class="intro">Como os clientes estão falando das lojas. <a href="index.html">Analisar um comentário →</a></p>
+
+    <div class="filtros">
+      <select id="loja" aria-label="Loja"><option value="">Todas as lojas</option></select>
+      <select id="dias" aria-label="Período">
+        <option value="7">Últimos 7 dias</option>
+        <option value="30" selected>Últimos 30 dias</option>
+        <option value="90">Últimos 90 dias</option>
+        <option value="365">Último ano</option>
+      </select>
+    </div>
+
+    <p id="erro" class="erro" role="alert" hidden></p>
+    <p id="vazio" class="intro" hidden>Nenhum feedback nesse período. Envie o <code>exemplo_feedbacks.csv</code> em <code>/docs</code> → <code>POST /feedback/lote</code>.</p>
+
+    <div id="conteudo">
+      <div class="cartoes">
+        <div class="cartao"><span>Feedbacks</span><strong id="k-total">–</strong></div>
+        <div class="cartao"><span>Índice de sentimento (−100 a +100)</span><strong id="k-indice">–</strong></div>
+        <div class="cartao"><span>Negativos</span><strong id="k-neg">–</strong></div>
+        <div class="cartao"><span>Para revisão</span><strong id="k-rev">–</strong></div>
+      </div>
+      <div class="grade">
+        <section class="grafico largo"><h2>Sentimento por dia</h2>
+          <div class="caixa"><canvas id="g-dia" role="img" aria-label="Linhas de feedbacks positivos, neutros e negativos por dia"></canvas></div></section>
+        <section class="grafico"><h2>Temas mais citados</h2>
+          <div class="caixa"><canvas id="g-temas" role="img" aria-label="Barras de temas citados, por sentimento"></canvas></div></section>
+        <section class="grafico"><h2>Comparativo entre lojas</h2>
+          <div class="caixa"><canvas id="g-lojas" role="img" aria-label="Índice de sentimento de cada loja"></canvas></div></section>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <script>
+    const API = "http://127.0.0.1:8000";
+    const COR = { positivo: "#1b7f5c", neutro: "#5b6b7a", negativo: "#b3372f" };
+    const NOME_TEMA = { preco: "preço", tempo_espera: "tempo de espera" };
+    const graficos = {};
+    const el = (id) => document.getElementById(id);
+
+    async function pegar(caminho) {
+      const r = await fetch(API + caminho);
+      if (!r.ok) throw new Error(`A API respondeu com erro ${r.status}.`);
+      return r.json();
+    }
+
+    function desenhar(id, config) {
+      graficos[id]?.destroy(); // sem isso, trocar o filtro empilharia gráficos
+      config.options = { responsive: true, maintainAspectRatio: false, ...config.options };
+      graficos[id] = new Chart(el(id), config);
+    }
+
+    function mostrar(m) {
+      if (typeof Chart === "undefined") throw new Error("Não consegui carregar o Chart.js (confira a internet).");
+      const r = m.resumo;
+      el("k-total").textContent = r.total;
+      el("k-indice").textContent = (r.indice > 0 ? "+" : "") + r.indice;
+      el("k-neg").textContent = Math.round((100 * r.negativos) / r.total) + "%";
+      el("k-rev").textContent = r.para_revisao;
+
+      desenhar("g-dia", {
+        type: "line",
+        data: {
+          labels: m.por_dia.map((d) => d.dia.slice(8, 10) + "/" + d.dia.slice(5, 7)),
+          datasets: ["positivo", "neutro", "negativo"].map((s) => ({
+            label: s[0].toUpperCase() + s.slice(1) + "s",
+            data: m.por_dia.map((d) => d[s + "s"]),
+            borderColor: COR[s], backgroundColor: COR[s], tension: 0.3,
+          })),
+        },
+        options: { scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } },
+      });
+
+      desenhar("g-temas", {
+        type: "bar",
+        data: {
+          labels: m.temas.map((t) => NOME_TEMA[t.tema] ?? t.tema),
+          datasets: [
+            { label: "Positivos", data: m.temas.map((t) => t.positivos), backgroundColor: COR.positivo },
+            { label: "Neutros", data: m.temas.map((t) => t.total - t.positivos - t.negativos), backgroundColor: COR.neutro },
+            { label: "Negativos", data: m.temas.map((t) => t.negativos), backgroundColor: COR.negativo },
+          ],
+        },
+        options: { indexAxis: "y", scales: { x: { stacked: true, ticks: { precision: 0 } }, y: { stacked: true } } },
+      });
+
+      desenhar("g-lojas", {
+        type: "bar",
+        data: {
+          labels: m.lojas.map((l) => l.loja),
+          datasets: [{
+            label: "Índice de sentimento",
+            data: m.lojas.map((l) => l.indice ?? 0),
+            backgroundColor: m.lojas.map((l) => ((l.indice ?? 0) >= 0 ? COR.positivo : COR.negativo)),
+          }],
+        },
+        options: { plugins: { legend: { display: false } }, scales: { y: { min: -100, max: 100 } } },
+      });
+    }
+
+    async function carregar() {
+      el("erro").hidden = true;
+      const params = new URLSearchParams({ dias: el("dias").value });
+      if (el("loja").value) params.set("loja_id", el("loja").value);
+      try {
+        const m = await pegar("/metricas?" + params);
+        const vazio = m.resumo.total === 0;
+        el("vazio").hidden = !vazio;
+        el("conteudo").hidden = vazio;
+        if (!vazio) mostrar(m);
+      } catch (e) {
+        el("erro").textContent = e instanceof TypeError
+          ? "Não consegui falar com a API. Confira se o servidor está rodando em http://127.0.0.1:8000 e se o CORS está liberado."
+          : e.message;
+        el("erro").hidden = false;
+      }
+    }
+
+    async function iniciar() {
+      try {
+        // new Option(...) trata o nome da loja como texto puro (sem executar HTML)
+        (await pegar("/lojas")).forEach((l) => el("loja").add(new Option(`${l.nome} (${l.total_feedbacks})`, l.id)));
+      } catch (_) { /* o erro aparece em carregar() */ }
+      el("loja").addEventListener("change", carregar);
+      el("dias").addEventListener("change", carregar);
+      carregar();
+    }
+    iniciar();
+  </script>
+</body>
+</html>

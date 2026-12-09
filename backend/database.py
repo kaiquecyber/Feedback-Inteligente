@@ -38,6 +38,15 @@ CREATE TABLE IF NOT EXISTS aspectos (
     sentimento  TEXT NOT NULL
 );
 
+-- Alertas de urgência alta. enviado_telegram = 1 se a mensagem chegou no Telegram.
+CREATE TABLE IF NOT EXISTS alertas (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    feedback_id      INTEGER NOT NULL REFERENCES feedbacks(id) ON DELETE CASCADE,
+    motivo           TEXT NOT NULL,                  -- 'modelo' ou 'palavra-chave'
+    enviado_telegram INTEGER NOT NULL DEFAULT 0,
+    criado_em        TEXT NOT NULL
+);
+
 -- Índices: deixam as consultas por loja/data e por tema rápidas quando a base crescer
 CREATE INDEX IF NOT EXISTS idx_feedbacks_loja_data ON feedbacks(loja_id, criado_em);
 CREATE INDEX IF NOT EXISTS idx_aspectos_feedback   ON aspectos(feedback_id);
@@ -143,6 +152,7 @@ def listar_feedbacks(
     loja_id: int | None = None,
     sentimento: str | None = None,
     so_revisao: bool = False,
+    dias: int | None = None,
     limite: int = 50,
     offset: int = 0,
 ) -> list[dict]:
@@ -157,18 +167,27 @@ def listar_feedbacks(
         parametros.append(sentimento)
     if so_revisao:
         filtros.append("f.precisa_revisao = 1")
+    if dias is not None:
+        filtros.append("f.criado_em >= datetime('now', ?)")
+        parametros.append(f"-{int(dias)} days")
     where = ("WHERE " + " AND ".join(filtros)) if filtros else ""
+    # Na lista de "atenção" os mais urgentes vêm primeiro; nas demais, os mais recentes.
+    ordem = (
+        "CASE f.urgencia WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, f.criado_em DESC, f.id DESC"
+        if so_revisao else "f.criado_em DESC, f.id DESC"
+    )
 
     with _conectar() as conn:
         linhas = conn.execute(
             f"""
             SELECT f.id, l.nome AS loja, f.canal, f.comentario, f.sentimento,
                    f.urgencia, f.emocao, f.resumo, f.precisa_revisao,
-                   f.fonte_analise, f.criado_em
+                   f.fonte_analise, f.criado_em,
+                   EXISTS(SELECT 1 FROM alertas al WHERE al.feedback_id = f.id) AS alertado
             FROM feedbacks f
             JOIN lojas l ON l.id = f.loja_id
             {where}
-            ORDER BY f.criado_em DESC, f.id DESC
+            ORDER BY {ordem}
             LIMIT ? OFFSET ?
             """,
             (*parametros, limite, offset),
@@ -191,13 +210,33 @@ def listar_feedbacks(
         {
             **dict(linha),
             "precisa_revisao": bool(linha["precisa_revisao"]),
+            "alertado": bool(linha["alertado"]),
             "aspectos": aspectos_por_feedback[linha["id"]],
         }
         for linha in linhas
     ]
 
 
-def _indice(positivos: int, negativos: int, total: int) -> int | None:
+def registrar_alerta(feedback_id: int, motivo: str, enviado_telegram: bool) -> None:
+    with _conectar() as conn:
+        conn.execute(
+            "INSERT INTO alertas (feedback_id, motivo, enviado_telegram, criado_em) VALUES (?, ?, ?, ?)",
+            (feedback_id, motivo, int(enviado_telegram), _agora()),
+        )
+
+
+def remover_dados_demo(lojas_demo: tuple[str, ...]) -> int:
+    """Apaga os feedbacks de demonstração (e, em cascata, aspectos e alertas) e as lojas de demo vazias."""
+    with _conectar() as conn:
+        removidos = conn.execute("DELETE FROM feedbacks WHERE fonte_analise = 'demo'").rowcount
+        conn.executemany(
+            "DELETE FROM lojas WHERE nome = ? AND id NOT IN (SELECT loja_id FROM feedbacks)",
+            [(nome,) for nome in lojas_demo],
+        )
+    return removidos
+
+
+def indice_sentimento(positivos: int, negativos: int, total: int) -> int | None:
     """Índice de sentimento: -100 (só negativos) a +100 (só positivos)."""
     return round(100 * (positivos - negativos) / total) if total else None
 
@@ -262,9 +301,9 @@ def metricas(*, loja_id: int | None = None, dias: int = 30) -> dict:
             [desde],
         )]
 
-    resumo["indice"] = _indice(resumo["positivos"], resumo["negativos"], resumo["total"])
+    resumo["indice"] = indice_sentimento(resumo["positivos"], resumo["negativos"], resumo["total"])
     for loja in lojas:
-        loja["indice"] = _indice(loja["positivos"], loja["negativos"], loja["total"])
+        loja["indice"] = indice_sentimento(loja["positivos"], loja["negativos"], loja["total"])
     return {"dias": dias, "resumo": resumo, "por_dia": por_dia, "temas": temas, "lojas": lojas}
 
 

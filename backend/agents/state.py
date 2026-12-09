@@ -17,7 +17,9 @@ class FeedbackState(TypedDict, total=False):
     aspects: list[dict]  # [{"tema": "entrega", "sentimento": "negativo"}, ...]
     urgency: Literal["baixa", "media", "alta"]
     emotion: str
+    urgency_source: str  # quem apontou a urgência: "modelo" ou "palavra-chave"
     analysis_source: Literal["llm", "regras"]  # quem fez a análise: o modelo ou o plano B
     summary: str
     needs_review: bool
     feedback_id: int  # id da linha salva no banco
+    alert_sent: bool  # True se o alerta chegou no Telegram

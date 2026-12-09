@@ -25,3 +25,5 @@ env/
 # IDE
 .vscode/
 .idea/
+
+/.relatorios/

@@ -21,6 +21,17 @@
     .grafico h2 { margin: 0 0 12px; font-size: 1.0625rem; }
     .largo { grid-column: 1 / -1; }
     .caixa { position: relative; height: 280px; }
+    .link-pdf { align-self: center; font-weight: 600; }
+    .atencao-box { margin-top: 16px; }
+    .atencao { list-style: none; margin: 0; padding: 0; }
+    .atencao li { padding: 12px 0; border-top: 1px solid var(--linha); }
+    .atencao li:first-child { border-top: 0; }
+    .atencao p { margin: 6px 0 0; overflow-wrap: anywhere; }
+    .atencao small { color: var(--suave); margin-left: 8px; }
+    .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; color: #fff; background: var(--neutro);
+           font-size: 0.75rem; font-weight: 700; text-transform: uppercase; }
+    .tag.alta { background: var(--negativo); }
+    .tag.media { background: #8a5a12; }
   </style>
 </head>
 <body>
@@ -36,6 +47,7 @@
         <option value="90">Últimos 90 dias</option>
         <option value="365">Último ano</option>
       </select>
+      <a id="pdf" class="link-pdf" href="#" target="_blank" rel="noopener">Baixar relatório semanal (PDF)</a>
     </div>
 
     <p id="erro" class="erro" role="alert" hidden></p>
@@ -56,6 +68,10 @@
         <section class="grafico"><h2>Comparativo entre lojas</h2>
           <div class="caixa"><canvas id="g-lojas" role="img" aria-label="Índice de sentimento de cada loja"></canvas></div></section>
       </div>
+      <section class="grafico atencao-box"><h2>Precisam de atenção</h2>
+        <p id="sem-atencao" class="intro" hidden>Nada marcado para revisão neste período.</p>
+        <ul id="atencao" class="atencao"></ul>
+      </section>
     </div>
   </div>
 
@@ -127,16 +143,42 @@
       });
     }
 
+    async function mostrarAtencao(params) {
+      const p = new URLSearchParams(params);
+      p.set("so_revisao", "true");
+      p.set("limite", "8");
+      const itens = await pegar("/feedbacks?" + p);
+      el("sem-atencao").hidden = itens.length > 0;
+      // textContent em tudo: o texto do cliente nunca é interpretado como HTML
+      el("atencao").replaceChildren(...itens.map((f) => {
+        const tag = document.createElement("span");
+        tag.className = "tag " + f.urgencia;
+        tag.textContent = { media: "média" }[f.urgencia] ?? f.urgencia;
+        const meta = document.createElement("small");
+        meta.textContent = `${f.loja} · ${f.criado_em.slice(0, 10).split("-").reverse().join("/")}`
+          + (f.alertado ? " · alerta registrado" : "");
+        const texto = document.createElement("p");
+        texto.textContent = f.comentario;
+        const li = document.createElement("li");
+        li.append(tag, meta, texto);
+        return li;
+      }));
+    }
+
     async function carregar() {
       el("erro").hidden = true;
       const params = new URLSearchParams({ dias: el("dias").value });
       if (el("loja").value) params.set("loja_id", el("loja").value);
+      el("pdf").href = API + "/relatorio/semanal" + (el("loja").value ? "?loja_id=" + el("loja").value : "");
       try {
         const m = await pegar("/metricas?" + params);
         const vazio = m.resumo.total === 0;
         el("vazio").hidden = !vazio;
         el("conteudo").hidden = vazio;
-        if (!vazio) mostrar(m);
+        if (!vazio) {
+          mostrar(m);
+          await mostrarAtencao(params);
+        }
       } catch (e) {
         el("erro").textContent = e instanceof TypeError
           ? "Não consegui falar com a API. Confira se o servidor está rodando em http://127.0.0.1:8000 e se o CORS está liberado."

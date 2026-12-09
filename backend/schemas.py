@@ -15,6 +15,13 @@ Tema = Literal[
 
 TEMAS = get_args(Tema)  # ("atendimento", "entrega", ...) -> usado no prompt
 
+NOMES_TEMAS = {"preco": "preço", "tempo_espera": "tempo de espera"}
+
+
+def nome_tema(tema: str) -> str:
+    """Nome para mostrar ao usuário: 'tempo_espera' -> 'tempo de espera'."""
+    return NOMES_TEMAS.get(tema, tema)
+
 
 # ---------------------------------------------------------------------------
 # 1) O que o MODELO (LLM) devolve
@@ -78,6 +85,7 @@ class FeedbackItem(BaseModel):
     fonte_analise: str
     criado_em: str
     aspectos: list[Aspecto]
+    alertado: bool = False  # True se gerou um alerta de urgência alta
 
 
 class LoteResponse(BaseModel):

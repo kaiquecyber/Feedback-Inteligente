@@ -35,6 +35,14 @@ GABARITO = [
     ("Preço justo e produto de ótima qualidade.", "positivo", "baixa", {"preco", "qualidade"}),
     ("Encontrei um fio de cabelo no prato e o garçom foi grosseiro quando reclamei.", "negativo", "media", {"qualidade", "atendimento"}),
     ("Achei um golpe: o site me cobrou e o produto nunca chegou.", "negativo", "alta", {"entrega", "preco"}),
+    # --- adicionados na Etapa 3: comentários curtos/ambíguos e mais casos graves ---
+    ("Esperava mais.", "negativo", "baixa", {"outro"}),
+    ("Esperava mais, não recomendo.", "negativo", "baixa", {"outro"}),
+    ("Meu filho passou mal depois do lanche que comprei aí.", "negativo", "alta", {"qualidade"}),
+    ("Vou registrar no Reclame Aqui, ninguém me responde.", "negativo", "alta", {"atendimento"}),
+    ("Cobraram um valor que eu não autorizei no meu cartão.", "negativo", "alta", {"preco"}),
+    ("Foi fraude: paguei e não recebi nada.", "negativo", "alta", {"entrega", "preco"}),
+    ("Atendente ótima, mas a fila estava enorme.", "neutro", "media", {"atendimento", "tempo_espera"}),
 ]
 
 

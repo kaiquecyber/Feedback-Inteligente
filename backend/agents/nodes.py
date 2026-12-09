@@ -4,8 +4,8 @@ import unicodedata
 
 import ollama
 
-from backend import database
-from backend.schemas import CANAL_PADRAO, LOJA_PADRAO, TEMAS, Analise, Aspecto
+from backend import alertas, database
+from backend.schemas import CANAL_PADRAO, LOJA_PADRAO, TEMAS, Analise, Aspecto, nome_tema
 
 from .state import FeedbackState
 
@@ -42,6 +42,9 @@ Resposta: {"aspectos":[{"tema":"preco","sentimento":"negativo"}],"sentimento":"n
 Comentário: Comi lá ontem e tive intoxicação. O gerente nem pediu desculpas.
 Resposta: {"aspectos":[{"tema":"qualidade","sentimento":"negativo"},{"tema":"atendimento","sentimento":"negativo"}],"sentimento":"negativo","urgencia":"alta","emocao":"raiva"}
 
+Comentário: Esperava muito mais dessa loja, fiquei decepcionado.
+Resposta: {"aspectos":[{"tema":"outro","sentimento":"negativo"}],"sentimento":"negativo","urgencia":"baixa","emocao":"decepcao"}
+
 Comentário: Comprei na terça e chegou na sexta.
 Resposta: {"aspectos":[{"tema":"entrega","sentimento":"neutro"}],"sentimento":"neutro","urgencia":"baixa","emocao":"neutra"}
 """.replace("__TEMAS__", ", ".join(TEMAS))
@@ -69,9 +72,12 @@ RADICAIS_TEMAS = {
     "ambiente": ("ambiente", "limpo", "limpeza", "sujo", "barulho", "banheiro"),
     "tempo_espera": ("espera", "demora", "fila", "lento", "esperei"),
 }
+# Rede de segurança: se uma dessas frases aparece, a urgência vira "alta" mesmo que o modelo erre.
+# Frases específicas de propósito ("processo" sozinho daria muito alarme falso).
 FRASES_URGENTES = (
-    "procon", "processo", "advogad", "justica", "golpe", "fraude", "intoxic",
-    "passei mal", "reclame aqui", "cobranca indevida", "policia", "roubo",
+    "procon", "reclame aqui", "vou processar", "justica", "advogad", "golpe", "fraude",
+    "intoxic", "passei mal", "cobranca indevida", "cobrado duas vezes", "cobrou duas vezes",
+    "policia", "denunci",
 )
 
 
@@ -83,6 +89,11 @@ def _normalizar(texto: str) -> str:
 
 def _contar(radicais: tuple, tokens: list[str]) -> int:
     return sum(any(t.startswith(r) for t in tokens) for r in radicais)
+
+
+def _tem_frase_urgente(texto: str) -> bool:
+    normal = _normalizar(texto)
+    return any(frase in normal for frase in FRASES_URGENTES)
 
 
 def classify_by_rules(texto: str) -> Analise:
@@ -168,10 +179,17 @@ def analyze_feedback(state: FeedbackState) -> dict:
         analise = classify_by_rules(texto)
         fonte = "regras"
 
+    urgencia, origem = analise.urgencia, "modelo"
+    if fonte == "regras":
+        origem = "palavra-chave"
+    elif urgencia != "alta" and analise.sentimento != "positivo" and _tem_frase_urgente(texto):
+        urgencia, origem = "alta", "palavra-chave"  # o modelo subestimou: as palavras-chave corrigem
+
     return {
         "sentiment": analise.sentimento,
         "aspects": _limpar_aspectos(analise),
-        "urgency": analise.urgencia,
+        "urgency": urgencia,
+        "urgency_source": origem,
         "emotion": analise.emocao,
         "analysis_source": fonte,
     }
@@ -189,7 +207,7 @@ def flag_for_review(state: FeedbackState) -> dict:
 
 
 def build_summary(state: FeedbackState) -> dict:
-    temas = ", ".join(a["tema"].replace("_", " ") for a in state["aspects"])
+    temas = ", ".join(nome_tema(a["tema"]) for a in state["aspects"])
     return {
         "summary": (
             f"Comentário {state['sentiment']} sobre {temas} "
@@ -214,3 +232,21 @@ def save_to_db(state: FeedbackState) -> dict:
         criado_em=state.get("created_at"),
     )
     return {"feedback_id": feedback_id}
+
+
+def route_after_save(state: FeedbackState) -> str:
+    # Importação de histórico (tem created_at) não dispara alerta: seriam dezenas de mensagens antigas.
+    if state["urgency"] == "alta" and not state.get("created_at"):
+        return "alertar"
+    return "fim"
+
+
+def send_alert(state: FeedbackState) -> dict:
+    texto = (
+        f"ALERTA - urgência alta ({state.get('store') or LOJA_PADRAO})\n"
+        f"Canal: {state.get('channel') or CANAL_PADRAO} | detectado por: {state['urgency_source']}\n\n"
+        f"{state['cleaned_comment'][:400]}"
+    )
+    enviado = alertas.enviar_telegram(texto)  # False se o Telegram não estiver configurado
+    database.registrar_alerta(state["feedback_id"], state["urgency_source"], enviado)
+    return {"alert_sent": enviado}

@@ -1,8 +1,8 @@
 # Importando a classe FastAPI da biblioteca fastapi
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend import database
+from backend import database, relatorio
 from backend.agents.grapy import graph
 from backend.importacao import importar_csv
 from backend.schemas import (
@@ -96,6 +96,7 @@ def feedbacks(
     loja_id: int | None = None,
     sentimento: Sentimento | None = None,
     so_revisao: bool = False,
+    dias: int | None = Query(None, ge=1, le=365),
     limite: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ):
@@ -103,6 +104,7 @@ def feedbacks(
         loja_id=loja_id,
         sentimento=sentimento,
         so_revisao=so_revisao,
+        dias=dias,
         limite=limite,
         offset=offset,
     )
@@ -111,3 +113,16 @@ def feedbacks(
 @app.get("/metricas")
 def metricas(loja_id: int | None = None, dias: int = Query(30, ge=1, le=365)):
     return database.metricas(loja_id=loja_id, dias=dias)
+
+
+@app.get("/relatorio/semanal")
+def relatorio_semanal(loja_id: int | None = None):
+    try:
+        pdf = relatorio.gerar_relatorio_pdf(loja_id=loja_id)
+    except ImportError:
+        raise HTTPException(status_code=501, detail="Falta instalar o reportlab: python -m pip install reportlab")
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'inline; filename="relatorio-semanal.pdf"'},
+    )
